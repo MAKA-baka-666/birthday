@@ -524,7 +524,8 @@ const Paint = (() => {
     draw(g){
       // Fit the whole forest between the two edges without stretching sprites.
       // Only positions change with the viewport. Wave travel time stays fixed.
-      const inset=Math.min(158,this.w*.135);
+      // Leave room for the full 46-pixel bear even on short, notched screens.
+      const inset=Math.min(208,this.w*.142);
       this.scaleX=g.stage===1?(this.w-2*inset)/(Journey.forest.bear-125):1;
       this.left=this.camera(g);
       const s=Math.min(g.stage,2),t=this.lowMotion?0:g.time;
