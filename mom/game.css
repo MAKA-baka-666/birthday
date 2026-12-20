@@ -88,11 +88,12 @@ button:focus:not(:focus-visible){outline:0}
   border:var(--p) solid var(--ink);border-radius:calc(3 * var(--u))
 }
 .bubble::before,.bubble::after{
-  content:"";position:absolute;left:var(--tip,50%);top:100%;transform:translateX(-50%);
+  content:"";position:absolute;left:clamp(9%,var(--tip,50%),91%);top:100%;transform:translateX(-50%);
   border:calc(12 * var(--u)) solid transparent;border-top-color:var(--ink);border-top-width:calc(16 * var(--u))
 }
 .bubble::after{margin-top:calc(-3 * var(--u));border-top-color:#fff6da;border-width:calc(12 * var(--u)) calc(9 * var(--u))}
 #loot{top:14%;left:50%;transform:translateX(-50%);gap:calc(7 * var(--u));padding:calc(7 * var(--u)) calc(14 * var(--u));--base:#fff3cc}
+#loot.garden{top:55%}
 #loot canvas{width:calc(36 * var(--u));height:calc(36 * var(--u))}
 #note{left:50%;top:79%;font-size:max(12px,calc(16 * var(--u)))}
 #catMessage{

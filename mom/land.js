@@ -121,6 +121,7 @@ const Landscape = (() => {
     const hero=.215*w;
     return Math.round(Math.min(w-12,hero+255,Math.max(w*.89,hero+218)));
   }
+  function cottageX(w){return Math.floor(w*.67);}
   function horizon(w,F,s) {
     return sprite(w,F+2,p=>{
       sky(p,w,F+2,s);
@@ -141,7 +142,7 @@ const Landscape = (() => {
         for(let i=0;i<w;i+=8+rnd(6))pine(p,i,F-28,12+rnd(17),'#c07a61');
         hill(p,w,F,[[0,-42],[.29,-32],[.45,-23],[.68,-33],[.95,-31],[1,-43]],'#ad6b56');
         hill(p,w,F,[[0,-21],[.24,-14],[.43,-18],[.66,-17],[.86,-24],[1,-16]],'#d59c57');
-        cottage(p,Math.floor(w*.85),F-20);
+        cottage(p,cottageX(w),F-20);
         hill(p,w,F,[[0,-15],[.22,-10],[.39,-8],[.63,-15],[.75,-11],[.87,-21],[1,-19]],'#e9b75e');
       } else lake(p,w,F);
     });
@@ -386,5 +387,5 @@ const Landscape = (() => {
     });
   }
 
-  return {flowerBush,millX,horizon,tree,meadow,daisies,fence,sign,island,lamp,cloud,sails};
+  return {flowerBush,millX,cottageX,horizon,tree,meadow,daisies,fence,sign,island,lamp,cloud,sails};
 })();

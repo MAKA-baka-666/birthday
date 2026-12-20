@@ -213,10 +213,11 @@ const Paint = (() => {
     camera(g) {
       if(g.stage===2)return round(clamp(g.x-this.w*.38,125-.145*this.w,Math.max(0,1550-this.w)));
       if(g.stage===3)return round(Math.min(499-this.w/2,g.x-130));
-      if(g.stage===1)return round((948-this.w)/2+clamp(g.x-420,0,350));
+      if(g.stage===1)return (125+Journey.forest.bear-this.w/this.scaleX)/2;
       return round(clamp(g.x-this.w*.385,143-this.w*.215,Math.max(0,1550-this.w)));
     }
-    x(world){return round((world-this.left)/U);}
+    screenX(world){return (world-this.left)*this.scaleX;}
+    x(world){return round(this.screenX(world)/U);}
     y(high){return this.F-round(high/U);}
     stamp(id,x,y,size=24) {
       const d=round(size),left=round(x-d/2),top=round(y-d/2);
@@ -256,7 +257,7 @@ const Paint = (() => {
         }
         if(s===0)Landscape.sails(p,Landscape.millX(W),F-44,PI/4+t*.138);
         else {
-          const house=round(W*.85)-11;
+          const house=Landscape.cottageX(W)-11;
           for(let i=0;i<3;i++){
             const rise=(t*.25+i/3)%1;
             p.oval('#ffdfb1',house+7*rise,F-51-14*rise,1+round(rise*2),1+round(rise));
@@ -271,7 +272,7 @@ const Paint = (() => {
 
     path(g,s,t) {
       const {F,W,p,c}=this;
-      const shift=g.stage===1?clamp(g.x-420,0,350):this.left-(g.stage===2?125-this.w*.145:143-this.w*.215);
+      const shift=g.stage===1?0:this.left-(g.stage===2?125-this.w*.145:143-this.w*.215);
       const tx=round(Math.min(0,-shift*.18))-(g.stage===3?33:0);
       Landscape.fence(p,round(6-shift/U),F-1,s);
       if(tx>-154)c.drawImage(this.tree,tx,0);
@@ -291,9 +292,9 @@ const Paint = (() => {
         return;
       }
       if(s===1){
-        Landscape.daisies(p,this.x(786),F,s);
+        Landscape.daisies(p,this.x(183),F,s,2);
         Landscape.daisies(p,this.x(12),F,s,2);
-        if(g.done)Landscape.sign(p,this.x(975),F,s);
+        if(g.done)Landscape.sign(p,this.x(Journey.forest.exit-76),F,s);
       }else {
         Landscape.daisies(p,this.x(213),F,s);
         Landscape.daisies(p,this.x(1265),F,s,2);
@@ -411,6 +412,15 @@ const Paint = (() => {
         Landscape.island(this.p,x,y,width);
         if(i>=g.n)this.stamp('carrot',x,y-10+bob,16);
       });
+      if(g.onSecond){
+        const [,from,to]=g.platforms;
+        for(let k=0;k<3;k++){
+          const u=(k+1)/4;
+          const x=this.x(from.x+81+(to.x-from.x-156)*u);
+          const y=this.y(from.h+(to.h-from.h)*u+33+12*sin(u*PI));
+          this.sparkle(x,y,!this.lowMotion && Math.floor(t*4)%4===k?2:1);
+        }
+      }
     }
     actor(sheet,x,y,flip) {
       const left=Math.floor(sheet.width/2);
@@ -422,9 +432,9 @@ const Paint = (() => {
     figures(g,t){
       const {F,p}=this;
       const s=g.stage,x=this.x(g.x),y=this.y(g.y);
-      const npcX=[321,688,310,618][s],a=this.x(npcX);
-      const cue=g.arena&&g.wait>0&&g.wait<.47;
-      const hop=cue?round(6*sin(g.wait*PI/.47)):0;
+      const npcX=[321,Journey.forest.bear,310,618][s],a=this.x(npcX);
+      const cue=g.arena&&g.wait>0&&g.wait<.65;
+      const hop=cue&&!this.lowMotion?round(6*sin(g.wait*PI/.65)):0;
       const blink=(t+1.8)%4.35<.13;
       if(s!==2){
         const sprite=Pixels.get(s,Number(s===1?cue:sin(t*2.1)>.08),blink);
@@ -437,15 +447,13 @@ const Paint = (() => {
       }
       if(s===1 && g.wave>=0) {
         const wx=this.x(g.x+g.wave);
-        const {rect:r}=p;
-        for(const k of [0,1,2]){
-          const x0=wx+8*k,high=6-k*2;
-          r('#713c39',x0-3,F-high,6,high);
-          r('#713c39',x0-2,F-high-2,4,high+2);
-          r('#ffb62b',x0-2,F-high,4,high-1);r('#fff5a0',x0-1,F-high-1,2,high-2);
+        this.stamp('wave',wx+7,F-6,24);
+        if(!this.lite && g.wave>0) {
+          const drift=round(3*sin(t*5));
+          p.rect('#fff5a0',wx+18+drift,F-3,5);
+          p.rect('#fffbe1',wx+22-drift,F-6,3);
         }
-        r('#fc9335',wx-3,F-2,20,2);r('#fff493',wx-2,F-2,17);
-        if(g.cue)this.sparkle(wx,F-13,1);
+        if(g.cue)this.sparkle(wx,F-15,1);
       }
       const pose=!g.grounded?(g.vy>0?5:6):Math.abs(g.vx)>15?1+Math.floor(g.moving/24)%4:0;
       this.actor(Pixels.get('witch',pose,t%4.4>4.26 && pose===0),x,y,g.face<0);
@@ -491,7 +499,7 @@ const Paint = (() => {
         const start=clamp(a/.34,0,1);
         const rise=this.lowMotion ? 1 : start*start*(3-2*start);
         const center=this.W*(g.hidingSpot===1 ? .375 : .5);
-        const origin=flower?this.x(125)*(1-rise)+center*rise:this.x(g.rewardX)+30;
+        const origin=flower?this.x(125)*(1-rise)+center*rise:this.x(g.rewardX)+(g.stage===0?40:30);
         const height=flower?(F-79)*(1-rise)+this.H*.425*rise-6*sin(PI*rise):Math.max(53,this.y(g.rewardY)-Math.min(1,a*3)*22);
         const x=round(origin*(1-u)+(this.W/2+(g.stage-1)*16)*u);
         const y=round(height*(1-u)+(this.H-13)*u-13*sin(b*PI));
@@ -514,6 +522,10 @@ const Paint = (() => {
       }
     }
     draw(g){
+      // Fit the whole forest between the two edges without stretching sprites.
+      // Only positions change with the viewport. Wave travel time stays fixed.
+      const inset=Math.min(158,this.w*.135);
+      this.scaleX=g.stage===1?(this.w-2*inset)/(Journey.forest.bear-125):1;
       this.left=this.camera(g);
       const s=Math.min(g.stage,2),t=this.lowMotion?0:g.time;
       this.sky(s,t);

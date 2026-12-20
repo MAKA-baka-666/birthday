@@ -80,8 +80,8 @@
     if(on) {
       trip.save();
       $('instructions').textContent=trip.state.ending?'生日快乐！可以随时回来看暗号。':trip.done && trip.stage!==3?'宝物到手，跟着路牌继续往右走。':[
-        '帮兔兔收集 3 根胡萝卜。站在胡萝卜下面，原地跳起来就能摘到。',
-        '走近小熊，等波纹靠近脚边，点 ↑ 跳过 2 次。',
+        '先摘前两根胡萝卜。站上第二个平台，再点一次 ↑ 跳到第三个平台。',
+        '往右走到小魔女停下。看见「现在跳！」就点 ↑，跳过两道波纹。',
         '点一下露出尾巴的花丛。找到小猫 3 次，红玫瑰就会盛开。',
         '走到小男孩身边，把三件宝物交给他。'
       ][trip.stage];
@@ -249,12 +249,16 @@
     const F=art.floor,L=art.left;
     if(g.fade||g.reward||g.atBoy||g.catScene)return null;
     if(g.stage===3)return [618,F-170,'等你好久啦，过来吧！'];
-    if(g.done)return [L+art.w*(g.stage===1 ? .51 : .33),art.h*.32,'拿到宝物啦！继续向右走 →'];
+    if(g.done){
+      const x=g.stage===1 ? 598 : L+art.w*(g.stage===0 ? .235 : .33);
+      return [x,art.h*(g.stage===0 ? .255 : .32),'拿到宝物啦！继续向右走 →'];
+    }
     if(g.stage===1){
-      if(!g.arena)return [688,F-184,g.still>4?'按住 → 往前走':'走近一点，来跳过两道波纹！'];
-      if(g.wave<0 && g.wait>1.21)return [470,F-190,g.misses?'没关系，我们再来一次！':'跳得真好！再来一次'];
-      if(g.cue)return [431,F-194,'现在跳！'];
-      return [502,F-190,'等波纹靠近再跳哦'];
+      if(!g.arena)return [Journey.forest.bear,F-184,g.still>4?'按住 → 往前走':'往右走，来跳过两道波纹！'];
+      if(g.wave<0 && g.wait>.68 && (g.misses || g.n))
+        return [598,F-190,g.misses?'没关系，我们再来一次！':'跳得真好！再来一次'];
+      if(g.cue)return [g.x+100,F-194,'现在跳！'];
+      return [598,F-190,'等波纹靠近再跳哦'];
     }
     if(g.x<323 && !g.n && g.grounded){
       // Give the first garden view a short quiet beat before the rabbit speaks.
@@ -263,9 +267,12 @@
       const greeting='生日快乐！'+(art.w*gameScale<740?'\n':'')+'帮我找 3 根胡萝卜吧！';
       return [321,F-183,walk?'按住 → 往前走':greeting];
     }
-    if(g.next && Math.abs(g.next.x-g.x)<85 && g.y<g.next.h && g.grounded)
-      return [g.next.x,F-Math.max(g.next.h+79,194),'点 ↑ 摘胡萝卜'];
-    if(g.still>2.9 && g.grounded && g.next && g.x<g.next.x-84)
+    if(g.nearJump){
+      const p=g.jumpTarget;
+      const prompt=g.onSecond?'点 ↑ 跳到第三个平台':g.n===2?'点 ↑ 跳回第二个平台':'点 ↑ 摘胡萝卜';
+      return [p.x,F-Math.max(p.h+79,194),prompt];
+    }
+    if(g.still>2.9 && g.grounded && g.jumpTarget && g.x<g.jumpTarget.x-84)
       return [g.x+32,F-g.y-165,'按住 → 往前走'];
     return null;
   }
@@ -316,7 +323,7 @@
     show($('bag'),!answer);
     show($('actions'),!g.atBoy&&!g.catScene&&!(s===2&&g.reward>0));
     show($('chapter'),!g.atBoy);
-    $('jump').classList.toggle('ready',g.cue||Boolean(g.next&&g.grounded&&Math.abs(g.next.x-g.x)<69&&g.y<g.next.h));
+    $('jump').classList.toggle('ready',g.cue||g.nearJump);
     $('right').classList.toggle('ready',!g.atBoy&&!g.arena&&!g.reward&&g.still>3&&g.x+90<g.limit);
     const box=answer?'answer':g.canGive?'ask':'';
     if(box!==boxKey || (box && $('speech').hidden)){
@@ -328,6 +335,7 @@
     if(g.reward>0 && !g.catScene) {
       if(handKey!==key) {
         handKey=key;
+        $('loot').classList.toggle('garden',s===0);
         $('lootText').textContent='获得'+prizes[s]+' · '+['愿你每天都有好心情','愿你岁岁平安','愿你眼里总有星光'][s];
         Paint.label($('lootIcon'),prizeIcons[s]);
       }
@@ -341,10 +349,11 @@
         msg.textContent=hoverText=txt;
         msg.classList.toggle('cue',g.cue);
       }
-      const mid=Math.max(art.w*.21,Math.min(art.w*.79,x-art.left));
+      const anchor=art.screenX(x);
+      const mid=Math.max(art.w*.21,Math.min(art.w*.79,anchor));
       msg.style.left=(mid/art.w*100).toFixed(2)+'%';
       msg.style.top=(y/art.h*100).toFixed(2)+'%';
-      msg.style.setProperty('--tip','calc(50% + '+Math.round((x-art.left-mid)*gameScale)+'px)');
+      msg.style.setProperty('--tip','calc(50% + '+Math.round((anchor-mid)*gameScale)+'px)');
     }
     const shade=g.fade ? g.fade/.45 : (g.arriving&&g.elapsed<.38 ? 1-g.elapsed/.38 : 0);
     show($('veil'),shade>0);

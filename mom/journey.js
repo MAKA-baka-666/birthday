@@ -41,16 +41,17 @@ class Journey {
       s.y=0;
     }
     if(s.chapter===0 && s.y){
-      const old=[[546,70,167],[821,115,174],[1110,82,179]];
+      const old=[[546,70,167],[821,115,174],[1110,82,179],[1145,151,148]];
       const i=old.findIndex(([x,y,w])=>s.y===y && Math.abs(x-s.x)<=w/2+5);
       if(i>=0){
-        const ledge=this.platforms[i];
+        const ledge=this.platforms[Math.min(i,2)];
         s.x=ledge.x+Math.round((s.x-old[i][0])*(ledge.w-10)/old[i][2]);
         s.y=ledge.h;
       }
     }
+    this.crossing=false;
     this.x = s.ending ? 388 : Math.min(s.x, this.limit);
-    this.y = this.platforms.some(p=>Math.abs(this.x-p.x)<=p.w/2+5 && s.y===p.h) ? s.y : 0;
+    this.y = this.platforms.some((p,i)=>(i!==2||this.done) && Math.abs(this.x-p.x)<=p.w/2+5 && s.y===p.h) ? s.y : 0;
     this.vx = this.vy = this.buffer = this.moving = 0;
     this.aim = null;
     this.face = 1;
@@ -67,7 +68,7 @@ class Journey {
     this.arena = false;
     this.wave = -1;
     this.misses = this.late = 0;
-    this.wait = 1.2;
+    this.wait = Journey.forest.firstWait;
     this.arriving = false;
     this.confetti = [];
   }
@@ -78,16 +79,36 @@ class Journey {
   get items() { return this.stage + (this.stage < 3 && this.done ? 1 : 0); }
   get platforms() { return Journey.steps[this.stage]; }
   get next() { return this.platforms[this.n]; }
-  get exit() { return [1420,1070,1420,0][this.stage]; }
+  get exit() { return [1420,Journey.forest.exit,1420,0][this.stage]; }
+  get onSecond() {
+    return this.stage===0 && this.n===2 && this.grounded && this.y===this.platforms[1].h;
+  }
+  // A previous save or a step backwards can leave two carrots in the bag
+  // while the witch is below the launch ledge. Help her climb back up.
+  get jumpTarget() {
+    if(this.stage===0 && this.n===2 && !this.onSecond && !this.crossing)return this.platforms[1];
+    return this.next;
+  }
+  get nearJump() {
+    const p=this.jumpTarget;
+    return !!(p && this.grounded && (this.onSecond || (Math.abs(this.x-p.x)<85 && this.y<p.h)));
+  }
   get limit() {
     if (this.stage===3) return 388;
     if (this.done) return this.exit;
     if (this.stage===2) return 125;
-    return this.stage===1 ? 282 : this.next.x + 6;
+    if (this.stage===1) return Journey.forest.stand;
+    // Holding right stops a little before the edge, leaving time to tap.
+    if (this.n===2 && !this.crossing) return this.platforms[1].x+40;
+    return this.next.x+6;
   }
   get canGive() { return this.atBoy && !this.state.ending && this.items===3; }
   get canJump() { return !this.atBoy && !this.fade && !this.reward && !this.catScene; }
-  get cue() { return this.arena && this.wave >= 0 && this.wave < 164; }
+  get waveSpeed() { return this.misses ? Journey.forest.retrySpeed : Journey.forest.speed; }
+  get cue() {
+    // Show the cue by time to contact, including when a retry is slower.
+    return this.arena && this.wave>=0 && this.wave<=Journey.forest.contact+this.waveSpeed*.74;
+  }
   get catScene() { return this.stage===2 && (!this.done || this.found>0); }
   get canSearch() { return this.catScene && !this.found && !this.fade && (!this.arriving || this.elapsed>=.38); }
   get hidingSpot() {
@@ -166,29 +187,31 @@ class Journey {
   }
 
   updateBear(dt) {
+    const forest=Journey.forest;
     if (this.wave < 0) {
       this.wait -= dt;
       if (this.wait <= 0) {
         this.late = 0;
-        this.wave = 383;
+        const paw=forest.bear-30;
+        this.wave=paw-this.x;
         this.emit('thump');
-        this.burst(662,9,'dust',12);
+        this.burst(paw,9,'dust',12);
       }
       return;
     }
-    this.wave = Math.max(0,this.wave - (this.misses>=1 ? 155 : (this.n ? 196 : 178))*dt);
-    if (this.wave <= 22 && this.y>16) {
+    this.wave = Math.max(0,this.wave-this.waveSpeed*dt);
+    if (this.wave <= forest.contact && this.y>16) {
       this.wave = -1;
-      this.wait = 1.55;
+      this.wait = forest.interval;
       this.misses = 0;
       this.collect();
     } else if (this.wave===0) {
       this.late+=dt;
       // After a missed jump the next ripple waits patiently at her feet.
-      if (this.late>.53 && !this.misses) {
+      if (this.late>.65 && !this.misses) {
         this.misses++;
         this.wave = -1;
-        this.wait = 1.8;
+        this.wait = forest.interval;
         this.emit('miss');
       }
     }
@@ -237,11 +260,11 @@ class Journey {
     const speed=251;
     // A player who lets go at the first prompt can finish the jump with
     // one thumb. Manual input always takes over from the gentle drift.
-    if(direction||this.grounded||this.aim!==this.next)this.aim=null;
-    const target=this.aim?Math.max(-112,Math.min(112,(this.aim.x-this.x)*4)):direction*speed;
+    if(direction||this.grounded||this.aim!==this.jumpTarget)this.aim=null;
+    const target=this.crossing?this.vx:this.aim?Math.max(-112,Math.min(112,(this.aim.x-this.x)*4)):direction*speed;
     const accel=(this.grounded ? 2450 : 1800)*dt;
     this.vx += Math.sign(target-this.vx)*Math.min(Math.abs(target-this.vx),accel);
-    if (direction) this.face=direction;
+    if (direction && !this.crossing) this.face=direction;
     const oldX=this.x;
     this.x=Math.max(48,Math.min(this.limit,this.x+this.vx*dt));
     const dist=Math.abs(this.x-oldX);
@@ -251,22 +274,30 @@ class Journey {
 
     if(this.buffer>0 && this.grace>0) {
       this.buffer=this.grace=0;
+      const ledge=this.jumpTarget;
+      this.crossing=this.onSecond && direction>=0;
       this.grounded=false;
-      // A tap at the foot of any ledge can always clear it. Limit the
-      // rise from an elevated ledge so the pointed hat stays in view.
-      const goal=this.next ? this.next.h+19 : 0;
+      // The first two ledges are reachable from the path. Only a launch
+      // from the second one gets the horizontal impulse across the gap.
+      const goal=ledge ? ledge.h+19 : 0;
       const rise=Math.min(262-this.y,Math.max(151,goal-this.y));
-      this.vy=Math.sqrt(2520*rise);
-      if(this.next && !direction && Math.abs(this.next.x-this.x)<92)this.aim=this.next;
+      const gravity=this.crossing?Journey.glideGravity:Journey.gravity;
+      this.vy=Math.sqrt(2*gravity*rise);
+      if(this.crossing){
+        const flight=(this.vy+Math.sqrt(2*gravity*(this.y+rise-ledge.h)))/gravity;
+        this.vx=(ledge.x-this.x)/flight;
+        this.face=1;
+      }else if(ledge && !direction && Math.abs(ledge.x-this.x)<92)this.aim=ledge;
       this.burst(this.x,this.y+10,'magic',7);
       this.emit('jump');
     }
     this.buffer=Math.max(0,this.buffer-dt);
     const oldY=this.y;
-    this.vy-=1260*dt;
+    this.vy-=(this.crossing?Journey.glideGravity:Journey.gravity)*dt;
     this.y+=this.vy*dt;
     let floor=0;
     for (const p of this.platforms) {
+      if(p===this.platforms[2] && !this.crossing && !this.done)continue;
       if(Math.abs(this.x-p.x)<p.w/2+5 && oldY>=p.h && this.y<=p.h) floor=p.h;
     }
     if(this.y<=floor && this.vy<=0) {
@@ -281,13 +312,12 @@ class Journey {
     if (this.next) {
       const p=this.next;
       const close=Math.abs(this.x-p.x);
-      if (close<58 && this.y>=p.h-11 && this.y<p.h+81) {
-        this.collect();
-      }
+      if (this.grounded && this.y===p.h && close<58 && (this.n!==2 || this.crossing)) this.collect();
     }
+    if(this.grounded)this.crossing=false;
     if(this.stage===1 && !this.done) {
-      if(!this.arena && this.x>=281) {
-        this.x=282;this.vx=0;this.face=1;this.arena=true;
+      if(!this.arena && this.x>=Journey.forest.stand-1) {
+        this.x=Journey.forest.stand;this.vx=0;this.face=1;this.arena=true;
         this.save();
       }
       if(this.arena) this.updateBear(dt);
@@ -306,11 +336,14 @@ class Journey {
   }
 }
 Journey.goals=[3,2,3,0];
+Journey.gravity=1260;
+Journey.glideGravity=860;
+Journey.forest={stand:282,bear:1070,exit:870,firstWait:1.45,interval:2,speed:148,retrySpeed:126,contact:22};
 Journey.foundDuration=1.15;
 // Shared by the painted bushes and the corresponding touch targets.
 Journey.flowerCenters=[.35,.58,.81];
 Journey.steps=[
-  [{x:535,h:145,w:142},{x:758,h:192,w:140},{x:1145,h:151,w:148}],[],
+  [{x:535,h:145,w:142},{x:758,h:192,w:140},{x:1000,h:242,w:148}],[],
   [], []
 ];
 if (typeof module !== 'undefined') module.exports = Journey;
