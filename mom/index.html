@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#362340">
+  <meta name="description" content="妈妈，生日快乐。和小魔女一起，去寻找藏在花园、森林和星空里的三件宝物吧。">
+  <title>妈妈的生日冒险 · 小魔女与三件宝物</title>
+  <link rel="icon" href="art/star.svg">
+  <link rel="stylesheet" href="game.css">
+  <script defer src="journey.js"></script>
+  <script defer src="music.js"></script>
+  <script defer src="pixels.js"></script>
+  <script defer src="land.js"></script>
+  <script defer src="art.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+<main id="game" aria-label="妈妈的生日冒险">
+  <canvas id="world" aria-label="横版冒险。长按左右移动，点向上箭头跳上平台。电脑可以用方向键和空格键。"></canvas>
+  <header id="hud" class="row">
+    <div id="chapter" class="frame row">
+      <canvas class="stage-flower" data-icon="daisy"></canvas>
+      <canvas id="placePixels" aria-hidden="true"></canvas><strong id="place" class="sr">阳光花园</strong>
+      <div id="progress" class="row"><canvas id="goal" data-icon="carrot"></canvas><canvas id="countPixels" aria-hidden="true"></canvas><span id="count" class="sr">0 / 3</span></div>
+    </div>
+    <div id="tools" class="row">
+      <button id="sound" class="keycap" aria-label="关闭声音" title="声音"><canvas data-icon="sound"></canvas></button>
+      <button id="pause" class="keycap" aria-label="暂停游戏" title="暂停"><canvas data-icon="pause"></canvas></button>
+    </div>
+  </header>
+  <div id="advice" class="bubble" role="status" hidden></div>
+  <div id="loot" class="frame row" role="status" hidden><canvas id="lootIcon"></canvas><span id="lootText"></span></div>
+  <section id="hideSeek" hidden aria-label="和小猫捉迷藏">
+    <div id="catMessage" class="frame" role="status" aria-live="polite"></div>
+    <div id="flowers" role="group" aria-label="点一下藏着小猫的花丛">
+      <button id="flower0" class="flower" aria-label="左边的黄花"></button>
+      <button id="flower1" class="flower" aria-label="中间的粉花"></button>
+      <button id="flower2" class="flower" aria-label="右边的蓝花"></button>
+    </div>
+    <button class="action" id="callCat"><canvas data-icon="paw" aria-hidden="true"></canvas>叫叫猫咪</button>
+  </section>
+  <div id="actions">
+    <div id="arrows" class="row">
+      <button id="left" class="keycap move" aria-label="向左移动" title="向左"><canvas data-icon="left"></canvas></button>
+      <button id="right" class="keycap move" aria-label="向右移动" title="向右"><canvas data-icon="right"></canvas></button>
+    </div>
+    <button id="jump" class="keycap move" aria-label="跳跃" title="跳跃"><canvas data-icon="jump"></canvas></button>
+  </div>
+  <div id="bag" class="row" role="group" aria-label="宝物背包">
+    <div class="slot" role="img"><canvas data-icon="silver"></canvas></div>
+    <div class="slot" role="img"><canvas data-icon="gold"></canvas></div>
+    <div class="slot" role="img"><canvas data-icon="rose"></canvas></div>
+  </div>
+  <section id="speech" class="frame" hidden aria-label="小男孩的口信">
+    <h2 class="nameplate">小男孩</h2>
+    <div id="ask">
+      <p>等你好久啦！找到那三件宝物了吗？</p>
+      <button class="action" id="give">交出三件宝物</button>
+    </div>
+    <div id="answer" hidden>
+      <p>有人托我捎句话给你。<br><em>「妈妈，生日快乐！请把暗号用微信发给我吧。」</em></p>
+      <div id="codeRow" class="row"><strong id="code" tabindex="0"></strong><button id="copy" class="action">复制暗号</button></div>
+      <span id="copyTip" role="status" hidden></span>
+    </div>
+  </section>
+  <div id="note" class="frame" role="status" hidden></div>
+  <div id="veil" hidden></div>
+  <section id="menu" class="overlay" role="dialog" aria-modal="true" aria-labelledby="menuTitle" hidden>
+    <div class="frame panel">
+      <section id="pausePanel">
+        <h1 id="menuTitle">冒险暂停</h1>
+        <p id="instructions"></p>
+        <p id="keys">按住 ← → 移动，点 ↑ 跳跃。<br>电脑上可用 ← → 和空格键。</p>
+        <p id="catKeys" hidden>可以点「叫叫猫咪」请它探头。<br>电脑用 ← → 选择，按空格确认。</p>
+        <p id="saved" class="faint"></p>
+        <div class="row buttons">
+          <button id="restart" class="action secondary">重新冒险</button>
+          <button id="resume" class="action">继续冒险</button>
+        </div>
+      </section>
+      <section id="confirmPanel" hidden>
+        <h2>从头再玩一次？</h2>
+        <p>这会清除本次冒险的存档。<br>小魔女将回到阳光花园。</p>
+        <div class="row buttons">
+          <button id="reset" class="action secondary">确认重来</button>
+          <button id="cancel" class="action">保留进度</button>
+        </div>
+      </section>
+    </div>
+  </section>
+</main>
+<section class="overlay" id="rotate" hidden>
+  <canvas id="dawn" aria-hidden="true"></canvas>
+  <div class="frame panel">
+    <canvas id="little-witch" aria-hidden="true"></canvas>
+    <h1>妈妈，生日快乐！</h1>
+    <p>把手机横过来，<br>和小魔女一起出发吧。</p>
+    <button id="turn" class="action">直接横屏玩</button>
+  </div>
+</section>
+<div id="loading" class="overlay"><div class="frame">正在打开花园…</div></div>
+<noscript>请在浏览器中开启 JavaScript 再打开游戏。</noscript>
+</body>
+</html>

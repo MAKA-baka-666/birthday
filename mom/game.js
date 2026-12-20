@@ -1,0 +1,404 @@
+'use strict';
+(() => {
+  const $=id=>document.getElementById(id);
+  const game=$('game'), menu=$('menu'), msg=$('advice'), view=$('world');
+  const places=['阳光花园','森林木屋','星空山丘','星空山丘'];
+  const prizes=['银色钥匙','金色钥匙','红玫瑰'];
+  const prizeIcons=['silver','gold','rose'];
+  const targets=['carrot','wave','paw','heart'];
+  const flowers=Array.from(document.querySelectorAll('.flower'));
+  const flowerNames=['左边的黄花','中间的粉花','右边的蓝花'];
+  let selection=-1, huntKey='';
+  const slots=Array.from(document.querySelectorAll('.slot'));
+  const prefix='littleWitchBirthday.v1.';
+  const limits=Journey.goals;
+  let trip,art,canStore=true,paused=false,rotated=false,vertical=false,ready=false;
+  let prev=0,acc=0,slow=0,introSeconds=0,noteTimer,headKey='',handKey='',boxKey='',bagKey='',lastBag=-1;
+  let input=new Map(), keyboard=new Set(), hoverText='';
+  const show=(node,on)=>{if(node.hidden===on)node.hidden=!on;};
+  function read(key) {
+    try{return window.localStorage.getItem(prefix+key);}
+    catch(_){canStore=false;return null;}
+  }
+  function write(key,value) {
+    if(!canStore)return;
+    try{window.localStorage.setItem(prefix+key,value);}
+    catch(_){canStore=false;note('暂时无法存档，请先别关闭游戏。',5400);}
+  }
+  function note(text,ms=2200){
+    clearTimeout(noteTimer);$('note').textContent=text;
+    show($('note'),true);noteTimer=setTimeout(()=>show($('note'),false),ms);
+  }
+  function release() {
+    input.clear();keyboard.clear();
+    if(trip)trip.buffer=0;
+    for(const b of document.querySelectorAll('.held')) b.classList.remove('held');
+  }
+  let layout='';
+  function resize() {
+    const sw=window.innerWidth,sh=window.innerHeight;
+    if(sw<=0||sh<=0)return;
+    if(sw>=sh)rotated=false;
+    const w=rotated?sh:sw,h=rotated?sw:sh;
+    const key=[w,h,rotated,ready].join(':');
+    if(layout===key)return;
+    layout=key;
+    vertical=w<h;
+    show($('rotate'),vertical);
+    game.classList.toggle('turned',rotated);
+    game.style.width=w+'px';game.style.height=h+'px';
+    const u=Math.min(w/976,h/540);gameScale=u;
+    game.style.setProperty('--u',u+'px');
+    // Safari can report a second viewport change as its toolbar slides away.
+    // Keep a held button active unless the phone actually changes orientation.
+    if(vertical)release();
+    acc=0;prev=0;
+    if(!art)return;
+    Music.suspend(vertical||paused||document.hidden);
+    if(vertical)return;
+    art.size(w/u,h/u);
+    hoverText='';boxKey='';headKey='';
+    render();
+  }
+  function event(type,value) {
+    switch(type) {
+      case 'save': write('journey',value);break;
+      case 'stage': Music.setStage(value);release();break;
+      case 'meow':Music.effect(type);break;
+      case 'prize':Music.effect(type,value);break;
+      case 'meet':release();Music.effect(type);break;
+      default: Music.effect(type,value);
+    }
+  }
+  function setSound(on){
+    Music.setEnabled(on);
+    Paint.label($('sound').firstElementChild,on?'sound':'mute');
+    $('sound').setAttribute('aria-label',on?'关闭声音':'开启声音');
+  }
+  function pause(on){
+    paused=on;release();acc=0;prev=0;
+    if(on) {
+      trip.save();
+      $('instructions').textContent=trip.state.ending?'生日快乐！可以随时回来看暗号。':trip.done && trip.stage!==3?'宝物到手，跟着路牌继续往右走。':[
+        '帮兔兔收集 3 根胡萝卜。站在胡萝卜下面，原地跳起来就能摘到。',
+        '走近小熊，等波纹靠近脚边，点 ↑ 跳过 2 次。',
+        '点一下露出尾巴的花丛。找到小猫 3 次，红玫瑰就会盛开。',
+        '走到小男孩身边，把三件宝物交给他。'
+      ][trip.stage];
+      show($('keys'),!trip.catScene);show($('catKeys'),trip.catScene);
+      $('saved').textContent=canStore?'进度已保存在这个浏览器里。':'当前浏览器无法存档，请先别关闭游戏。';
+    }
+    show(menu,on);show($('confirmPanel'),false);show($('pausePanel'),true);
+    game.querySelector('#hud').inert=on;
+    $('actions').inert=on;$('speech').inert=on;$('hideSeek').inert=on;
+    Music.suspend(on||vertical||document.hidden);
+    if(!on) Music.start();
+    if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
+  }
+  function restart() {
+    trip=new Journey(null,event);trip.save();
+    introSeconds=lastDraw=0;
+    headKey=boxKey=handKey=bagKey=hoverText=huntKey=''; lastBag=selection=-1;
+    $('code').textContent='';show($('copyTip'),false);$('copy').textContent='复制暗号';
+    Music.setStage(0);pause(false);
+  }
+  function copyCode() {
+    if(!trip.state.ending||trip.sequence>0)return;
+    const text=$('code').textContent;
+    const failure=()=>{
+      if(!trip.state.ending)return;
+      try{
+        const selection=window.getSelection(), r=document.createRange();
+        r.selectNodeContents($('code'));selection.removeAllRanges();selection.addRange(r);
+      }catch(_){}
+      $('copyTip').textContent='长按上方字母复制，或直接输入 MAKA';
+      show($('copyTip'),true);
+    };
+    try {
+      if(!navigator.clipboard||!navigator.clipboard.writeText)return failure();
+      navigator.clipboard.writeText(text).then(()=>{
+        if(!trip.state.ending)return;
+        $('copy').textContent='已复制';
+        Music.effect('copy');show($('copyTip'),false);
+      },failure);
+    }catch(_){failure();}
+  }
+
+  function findCat(index) {
+    if(!ready||paused||vertical||!trip.canSearch)return;
+    Music.start();
+    selection=-1;
+    if(index===-1)trip.callCat();
+    else trip.search(index);
+    render();
+  }
+  function events() {
+    window.addEventListener('resize',resize);
+    window.addEventListener('orientationchange',()=>{release();setTimeout(resize,250);});
+    const stop=()=>{release();if(ready)trip.save();acc=prev=0;};
+    window.addEventListener('pagehide',stop);
+    window.addEventListener('pageshow',()=>{Music.suspend(vertical||paused||document.hidden);resize();});
+    window.addEventListener('blur',stop);
+    document.addEventListener('visibilitychange',()=>{
+      stop();Music.suspend(document.hidden||vertical||paused);
+      if(!document.hidden)resize();
+    });
+    const press=(id,key)=>{
+      if(!ready||paused||vertical||trip.atBoy||trip.catScene)return;
+      Music.start();
+      input.set(key,id);
+      if(id==='jump')trip.jump();
+      $(id).classList.add('held');
+    };
+    const lift=key=>{
+      const name=input.get(key);input.delete(key);
+      if(name&&![...input.values()].includes(name))$(name).classList.remove('held');
+    };
+    for(const id of ['left','right','jump']){
+      const el=$(id);
+      if('PointerEvent' in window){
+        el.addEventListener('pointerdown',e=>{
+          if(e.pointerType==='mouse' && e.button!==0)return;
+          e.preventDefault();
+          try{el.setPointerCapture(e.pointerId);}catch(_){}
+          press(id,e.pointerId);
+        });
+        el.addEventListener('lostpointercapture',e=>lift(e.pointerId));
+      } else {
+        el.addEventListener('touchstart',e=>{
+          e.preventDefault();for(const t of Array.from(e.changedTouches))press(id,t.identifier);
+        },{passive:false});
+      }
+      el.addEventListener('contextmenu',e=>e.preventDefault());
+      el.addEventListener('click',e=>{
+        if(e.detail===0 && !input.size) {
+          press(id,'access');setTimeout(()=>lift('access'),id==='jump'?80:250);
+        }
+      });
+    }
+    for(const ev of ['pointerup','pointercancel'])window.addEventListener(ev,e=>lift(e.pointerId));
+    // Some iPhone browsers release audio only on the end of a user gesture.
+    window.addEventListener('touchend',()=>Music.start(),{passive:true});
+    for(const ev of ['touchend','touchcancel']) {
+      if(!('PointerEvent' in window))window.addEventListener(ev,e=>{
+        for(const t of Array.from(e.changedTouches))lift(t.identifier);
+      });
+    }
+    flowers.forEach((node,i)=>{
+      node.style.left=(Journey.flowerCenters[i]*100)+'%';
+      node.onclick=()=>findCat(i);
+    });
+    $('callCat').onclick=()=>findCat(-1);
+    const keys={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',Space:'jump',ArrowUp:'jump',KeyW:'jump'};
+    window.addEventListener('keydown',e=>{
+      if(e.metaKey||e.altKey||e.ctrlKey||!ready||vertical)return;
+      if(e.code==='Escape' || e.code==='KeyP') {
+        if(!e.repeat)pause(!paused);return;
+      }
+      if(paused)return;
+      if(trip.catScene){
+        const dir=keys[e.code];
+        const confirm=e.code==='Space'||e.code==='Enter';
+        if(dir==='left'||dir==='right'){
+          e.preventDefault();
+          if(e.repeat||!trip.canSearch)return;
+          const current=flowers.indexOf(document.activeElement);
+          selection=current<0?(dir==='left'?2:0):(current+(dir==='left'?2:1))%3;
+          flowers[selection].focus();
+          updateHunt(trip);
+        }else if(confirm && (e.repeat || !trip.canSearch)){
+          e.preventDefault();
+        }else if(confirm && !(document.activeElement instanceof HTMLButtonElement)){
+          e.preventDefault();
+          if(selection<0){selection=0;flowers[0].focus();updateHunt(trip);}
+          else findCat(selection);
+        }
+        return;
+      }
+      if(trip.canGive && (e.code==='Enter'||e.code==='Space')) {
+        if(!e.repeat)trip.give();
+        e.preventDefault();return;
+      }
+      if(keys[e.code]&&!trip.atBoy){
+        e.preventDefault();
+        if(!keyboard.has(e.code)&&!e.repeat){keyboard.add(e.code);press(keys[e.code],e.code);}
+      }
+    });
+    window.addEventListener('keyup',e=>{keyboard.delete(e.code);lift(e.code);});
+    game.addEventListener('click',e=>{
+      if(e.target.closest('button') && e.detail) document.activeElement.blur();
+    });
+    $('turn').onclick=()=>{rotated=true;resize();Music.start();};
+    window.addEventListener('soundunavailable',()=>{
+      Paint.label($('sound').firstElementChild,'mute');
+      $('sound').setAttribute('aria-label','当前浏览器无法播放声音');
+    });
+    $('sound').onclick=()=>{
+      if(!Music.available()){note('这里无法播放声音，仍然可以继续冒险。');return;}
+      setSound(!Music.on());write('sound',Music.on()?'on':'off');
+    };
+    $('pause').onclick=()=>pause(true);
+    $('resume').onclick=()=>pause(false);
+    $('restart').onclick=()=>{show($('pausePanel'),false);show($('confirmPanel'),true);};
+    $('cancel').onclick=()=>{show($('confirmPanel'),false);show($('pausePanel'),true);};
+    $('reset').onclick=restart;
+    $('give').onclick=()=>{Music.start();trip.give();};
+    $('copy').onclick=copyCode;
+  }
+  function hint(g) {
+    const F=art.floor,L=art.left;
+    if(g.fade||g.reward||g.atBoy||g.catScene)return null;
+    if(g.stage===3)return [618,F-170,'等你好久啦，过来吧！'];
+    if(g.done)return [L+art.w*(g.stage===1 ? .51 : .33),art.h*.32,'拿到宝物啦！继续向右走 →'];
+    if(g.stage===1){
+      if(!g.arena)return [688,F-184,g.still>4?'按住 → 往前走':'走近一点，来跳过两道波纹！'];
+      if(g.wave<0 && g.wait>1.21)return [470,F-190,g.misses?'没关系，我们再来一次！':'跳得真好！再来一次'];
+      if(g.cue)return [431,F-194,'现在跳！'];
+      return [502,F-190,'等波纹靠近再跳哦'];
+    }
+    if(g.x<323 && !g.n && g.grounded){
+      // Give the first garden view a short quiet beat before the rabbit speaks.
+      if(!g.stage && introSeconds<3.2)return null;
+      const walk=g.still>5.9 && (g.still-5.9)%9<4.5;
+      const greeting='生日快乐！'+(art.w*gameScale<740?'\n':'')+'帮我找 3 根胡萝卜吧！';
+      return [321,F-183,walk?'按住 → 往前走':greeting];
+    }
+    if(g.next && Math.abs(g.next.x-g.x)<85 && g.y<g.next.h && g.grounded)
+      return [g.next.x,F-Math.max(g.next.h+79,194),'点 ↑ 摘胡萝卜'];
+    if(g.still>2.9 && g.grounded && g.next && g.x<g.next.x-84)
+      return [g.x+32,F-g.y-165,'按住 → 往前走'];
+    return null;
+  }
+  function updateHunt(g){
+    show($('hideSeek'),g.catScene);
+    if(!g.catScene){huntKey='';selection=-1;return;}
+    const key=[g.n,g.canSearch,g.hidingSpot,g.peeking,selection].join(':');
+    if(key===huntKey)return;
+    huntKey=key;
+    let text=g.n?'小猫换地方啦！点点藏着它的花丛':'找找小尾巴，点一下那丛花';
+    if(g.found)text=['','花苞长大啦！','快开花啦，再找一次！','喵～这朵红玫瑰送给你！'][g.n];
+    else if(g.peeking)text='喵～点一下探出小脑袋的花丛';
+    $('catMessage').textContent=text;
+    flowers.forEach((node,i)=>{
+      node.disabled=!g.canSearch;
+      node.classList.toggle('chosen',i===selection);
+      const cue=i===g.hidingSpot?(g.peeking?'，小猫探出头了':'，有尾巴在摇'):'';
+      node.setAttribute('aria-label',flowerNames[i]+cue);
+    });
+    $('callCat').disabled=!g.canSearch;
+  }
+  function updateHud(g){
+    const s=g.stage, answer=g.state.ending && !g.sequence;
+    const key=s+':'+g.n;
+    if(headKey!==key) {
+      headKey=key;
+      $('place').textContent=places[s];
+      Paint.chapter(places[s],g.n,limits[s]);
+      show($('progress'),s<3);
+      Paint.label($('goal'),targets[s]);
+      Paint.label(document.querySelector('.stage-flower'),['daisy','daisy','star','star'][s]);
+      $('count').textContent=g.n+' / '+limits[s];
+      $('chapter').setAttribute('aria-label',places[s]+(s<3?'，已完成 '+g.n+' 项，共 '+limits[s]+' 项':''));
+    }
+    const flights=g.sequence ? Math.min(3,Math.floor((3.6-g.sequence+.16)/1.2)) : 0;
+    const visible=g.items-(g.reward>.13?1:0);
+    const bagCount=visible+'-'+flights;
+    if(bagCount!==bagKey){
+      slots.forEach((el,i)=>{
+        const full=i<visible&&i>=flights;
+        el.classList.toggle('full',full);
+        el.classList.toggle('new',lastBag!==-1 && full && i===visible-1);
+        el.setAttribute('aria-label',prizes[i]+(full?'已获得':i<flights?'已交付':'未获得'));
+      });
+      lastBag=visible;bagKey=bagCount;
+    }
+    updateHunt(g);
+    show($('bag'),!answer);
+    show($('actions'),!g.atBoy&&!g.catScene&&!(s===2&&g.reward>0));
+    show($('chapter'),!g.atBoy);
+    $('jump').classList.toggle('ready',g.cue||Boolean(g.next&&g.grounded&&Math.abs(g.next.x-g.x)<69&&g.y<g.next.h));
+    $('right').classList.toggle('ready',!g.atBoy&&!g.arena&&!g.reward&&g.still>3&&g.x+90<g.limit);
+    const box=answer?'answer':g.canGive?'ask':'';
+    if(box!==boxKey || (box && $('speech').hidden)){
+      show($('speech'),!!box);show($('ask'),box==='ask');show($('answer'),answer);
+      if(answer)$('code').textContent='MAKA';
+      boxKey=box;
+    }
+    if(!box)show($('speech'),false);
+    if(g.reward>0 && !g.catScene) {
+      if(handKey!==key) {
+        handKey=key;
+        $('lootText').textContent='获得'+prizes[s]+' · '+['愿你每天都有好心情','愿你岁岁平安','愿你眼里总有星光'][s];
+        Paint.label($('lootIcon'),prizeIcons[s]);
+      }
+      show($('loot'),true);
+    }else show($('loot'),false);
+    const h=hint(g);
+    show(msg,!!h);
+    if(h){
+      const [x,y,txt]=h;
+      if(txt!==hoverText) {
+        msg.textContent=hoverText=txt;
+        msg.classList.toggle('cue',g.cue);
+      }
+      const mid=Math.max(art.w*.21,Math.min(art.w*.79,x-art.left));
+      msg.style.left=(mid/art.w*100).toFixed(2)+'%';
+      msg.style.top=(y/art.h*100).toFixed(2)+'%';
+      msg.style.setProperty('--tip','calc(50% + '+Math.round((x-art.left-mid)*gameScale)+'px)');
+    }
+    const shade=g.fade ? g.fade/.45 : (g.arriving&&g.elapsed<.38 ? 1-g.elapsed/.38 : 0);
+    show($('veil'),shade>0);
+    if(shade>0)$('veil').style.opacity=shade;
+  }
+  let gameScale=1,lastDraw=0;
+  function render(){
+    art.draw(trip);
+    updateHud(trip);
+  }
+  function loop(stamp) {
+    requestAnimationFrame(loop);
+    if(document.hidden||paused||vertical||!ready)return;
+    if(prev && stamp-prev<14)return;
+    let delta=prev?(stamp-prev)/1000:0;
+    prev=stamp;
+    if(delta>.024 && delta<.15) slow++;else slow=Math.max(0,slow-.25);
+    if(slow>22 && !art.lite)art.lite=true;
+    // Foreground time drives the greeting. Physics alone is capped on a
+    // delayed frame. Pause, orientation changes and page hiding reset prev.
+    if(!trip.stage && introSeconds<3.2)introSeconds+=delta;
+    acc+=Math.min(delta,.09);
+    const values=Array.from(input.values());
+    const dir=Number(values.includes('right'))-Number(values.includes('left'));
+    const step=1/120;
+    while(acc>=step) {trip.step(step,dir);acc-=step;}
+    Music.tick();
+    // Keep physics and input responsive. A quiet scene only needs to be
+    // redrawn for small motions like blinking, drifting clouds and the mill.
+    const resting=trip.grounded&&!dir&&!trip.vx&&!trip.arena&&!trip.fade&&!trip.found&&
+      !trip.confetti.length&&!trip.reward&&!trip.sequence&&trip.elapsed>.55;
+    if(resting && stamp-lastDraw<64)return;
+    lastDraw=stamp;
+    render();
+  }
+  async function init() {
+    resize();
+    Paint.welcome();
+    art=new Paint.Renderer(view);
+    trip=new Journey(read('journey'),event);
+    if(trip.stage===2)trip.save();
+    document.querySelectorAll('[data-icon]').forEach(el=>Paint.label(el,el.dataset.icon));
+    if(read('sound')==='off')setSound(false);
+    Music.setStage(trip.stage);
+    events();ready=true;
+    resize();show($('loading'),false);
+    if(!canStore)note('浏览器无法存档，请先别关闭游戏。',5200);
+    requestAnimationFrame(loop);
+  }
+  init().catch(err=>{
+    console.error(err);
+    const error=$('loading').firstElementChild;
+    error.textContent='花园没能打开，请检查游戏文件是否完整。';
+    const retry=document.createElement('button');retry.textContent='再试一次';
+    retry.className='action';retry.onclick=()=>location.reload();error.appendChild(retry);
+  });
+})();
