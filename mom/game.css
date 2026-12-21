@@ -50,6 +50,9 @@ button:focus:not(:focus-visible){outline:0}
 #chapter .stage-flower,#goal{width:calc(34 * var(--u));height:calc(34 * var(--u))}
 #placePixels{width:calc(122 * var(--u));height:calc(27.55 * var(--u))}
 #countPixels{width:calc(51 * var(--u));height:calc(25.5 * var(--u));transform:translateY(var(--u))}
+#progress.trail{gap:calc(2 * var(--u))}
+#progress.trail #countPixels{width:calc(90 * var(--u));height:calc(22.5 * var(--u))}
+#progress.trail #goal{order:1}
 .keycap{
   --in:max(0px,calc(22px - 24 * var(--u)));
   width:max(44px,calc(48 * var(--u)));height:max(44px,calc(48 * var(--u)))
@@ -94,6 +97,7 @@ button:focus:not(:focus-visible){outline:0}
 .bubble::after{margin-top:calc(-3 * var(--u));border-top-color:#fff6da;border-width:calc(12 * var(--u)) calc(9 * var(--u))}
 #loot{top:14%;left:50%;transform:translateX(-50%);gap:calc(7 * var(--u));padding:calc(7 * var(--u)) calc(14 * var(--u));--base:#fff3cc}
 #loot.garden{top:55%}
+#retryForest{position:absolute;top:22%;left:50%;transform:translateX(-50%);font-size:max(15px,calc(22 * var(--u)))}
 #loot canvas{width:calc(36 * var(--u));height:calc(36 * var(--u))}
 #note{left:50%;top:79%;font-size:max(12px,calc(16 * var(--u)))}
 #catMessage{

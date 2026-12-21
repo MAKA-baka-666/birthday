@@ -121,7 +121,7 @@ const Landscape = (() => {
     const hero=.215*w;
     return Math.round(Math.min(w-12,hero+255,Math.max(w*.89,hero+218)));
   }
-  function cottageX(w){return Math.floor(w*.67);}
+  function cottageX(w){return Math.floor(w*.535);}
   function horizon(w,F,s) {
     return sprite(w,F+2,p=>{
       sky(p,w,F+2,s);

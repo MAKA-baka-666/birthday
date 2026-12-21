@@ -8,12 +8,22 @@ class Journey {
     let s;
     try { s = JSON.parse(raw); } catch (_) { return Journey.initial(); }
     if (!s || !Number.isInteger(s.chapter) || s.chapter < 0 || s.chapter > 3 ||
-        !Number.isInteger(s.count) || s.count < 0 || s.count > Journey.goals[s.chapter] ||
+        !Number.isInteger(s.count) || s.count < 0 ||
         !Number.isFinite(s.x) || !Number.isFinite(s.y)) return Journey.initial();
+    // Previous forest saves counted successful jumps. One jump now resumes
+    // halfway along the path, and a previously earned key stays earned.
+    if(s.chapter===1 && !Number.isFinite(s.trail) && s.count<=2){
+      const {start,finish}=Journey.forest;
+      if(s.count===1)s.x=(start+finish)/2;
+      if(s.count===2)s.x=Math.max(s.x,finish);
+      s.count=Number(s.count===2);
+    }
+    if(s.count>Journey.goals[s.chapter])return Journey.initial();
     const restored = {chapter:s.chapter, count:s.count, x:Math.min(1500,Math.max(46,s.x)),
       y:Math.max(0,s.y), ending:s.chapter===3 && s.ending===true};
     if (s.chapter===2 && Array.isArray(s.hides) && s.hides.length===3 &&
         [0,1,2].every(i=>s.hides.includes(i))) restored.hides=s.hides;
+    if(s.chapter===1 && Number.isFinite(s.trail))restored.trail=s.trail;
     return restored;
   }
 
@@ -26,6 +36,12 @@ class Journey {
 
   enter() {
     const s = this.state;
+    if(s.chapter===1){
+      const {start,finish,exit}=Journey.forest;
+      s.x=Math.max(start,Math.min(s.x,this.done?exit:finish));
+      s.y=0;
+      s.trail=this.done?finish:Math.min(finish,Math.max(s.trail||start,s.x));
+    }
     // Only the garden has ledges. Migrate both earlier versions of the hill
     // by carrying their star count into the new hide-and-seek round.
     if(s.chapter===2){
@@ -65,9 +81,9 @@ class Journey {
     this.rustledAt = -10;
     this.rewardX = this.rewardY = 0;
     this.atBoy = !!s.ending;
-    this.arena = false;
-    this.wave = -1;
-    this.misses = this.late = 0;
+    this.waves=[];
+    this.recoil=0;
+    this.hitAt=-10;
     this.wait = Journey.forest.firstWait;
     this.arriving = false;
     this.confetti = [];
@@ -97,18 +113,27 @@ class Journey {
     if (this.stage===3) return 388;
     if (this.done) return this.exit;
     if (this.stage===2) return 125;
-    if (this.stage===1) return Journey.forest.stand;
+    if (this.stage===1) return Journey.forest.finish;
     // Holding right stops a little before the edge, leaving time to tap.
     if (this.n===2 && !this.crossing) return this.platforms[1].x+40;
     return this.next.x+6;
   }
   get canGive() { return this.atBoy && !this.state.ending && this.items===3; }
-  get canJump() { return !this.atBoy && !this.fade && !this.reward && !this.catScene; }
-  get waveSpeed() { return this.misses ? Journey.forest.retrySpeed : Journey.forest.speed; }
-  get cue() {
-    // Show the cue by time to contact, including when a retry is slower.
-    return this.arena && this.wave>=0 && this.wave<=Journey.forest.contact+this.waveSpeed*.74;
+  get canJump() { return !this.atBoy && !this.fade && !this.reward && !this.catScene && !this.recoil; }
+  get onTrail() { return this.stage===1 && !this.done; }
+  get distancePercent() {
+    const {start,finish}=Journey.forest;
+    return this.done?100:Math.min(99,Math.floor(100*(this.x-start)/(finish-start)));
   }
+  get nearWave() {
+    // At the safe starting edge, keep pointing to the flag until she moves.
+    if(!this.onTrail || !this.grounded || this.recoil || this.x<=Journey.forest.start+2)return null;
+    for(const wave of this.waves){
+      if(!wave.passed && wave.x-this.x<=Journey.forest.warning)return wave;
+    }
+    return null;
+  }
+  get cue() { return !!this.nearWave; }
   get catScene() { return this.stage===2 && (!this.done || this.found>0); }
   get canSearch() { return this.catScene && !this.found && !this.fade && (!this.arriving || this.elapsed>=.38); }
   get hidingSpot() {
@@ -148,7 +173,12 @@ class Journey {
   }
 
   save() {
-    if (this.grounded) {this.state.x = Math.round(this.x); this.state.y = this.y;}
+    // The forest is level ground. A reload in mid-jump can resume directly
+    // below the player instead of returning to the last takeoff point.
+    if (this.grounded || this.stage===1) {
+      this.state.x=Math.round(this.x);
+      this.state.y=this.stage===1 ? 0 : this.y;
+    }
     this.emit('save', JSON.stringify(this.state));
   }
 
@@ -165,8 +195,7 @@ class Journey {
     if(this.stage!==2)this.burst(this.x,point ? point.h+36 : 55,this.stage===0?'leaf':'gold',20);
     this.wonAt = this.time;
     if (this.done) {
-      this.arena = false;
-      this.wave = -1;
+      this.waves.length=0;
       this.reward = 1.95;
       this.rewardX = this.x;
       this.rewardY = Math.max(this.y,0)+88;
@@ -187,31 +216,41 @@ class Journey {
   }
 
   updateBear(dt) {
-    const forest=Journey.forest;
-    if (this.wave < 0) {
-      this.wait -= dt;
-      if (this.wait <= 0) {
-        this.late = 0;
-        const paw=forest.bear-30;
-        this.wave=paw-this.x;
-        this.emit('thump');
-        this.burst(paw,9,'dust',12);
-      }
+    const f=Journey.forest;
+    this.state.trail=Math.max(this.state.trail,Math.round(this.x));
+    if(this.x>=f.finish){
+      // The flag is safe even when the last step was a jump.
+      this.waves.length=0;
+      if(this.grounded)this.collect();
       return;
     }
-    this.wave = Math.max(0,this.wave-this.waveSpeed*dt);
-    if (this.wave <= forest.contact && this.y>16) {
-      this.wave = -1;
-      this.wait = forest.interval;
-      this.misses = 0;
-      this.collect();
-    } else if (this.wave===0) {
-      this.late+=dt;
-      // After a missed jump the next ripple waits patiently at her feet.
-      if (this.late>.65 && !this.misses) {
-        this.misses++;
-        this.wave = -1;
-        this.wait = forest.interval;
+    // Waves have world positions. Walking, backing up and jumping never
+    // change their speed or the bear's rhythm.
+    this.wait-=dt;
+    if(this.wait<=0){
+      this.wait+=f.interval;
+      this.waves.push({x:f.bear-30,passed:false});
+      this.emit('thump');
+      this.burst(f.bear-30,9,'dust',8);
+    }
+    for(let i=this.waves.length-1;i>=0;i--){
+      const wave=this.waves[i];
+      wave.x-=f.speed*dt;
+      if(wave.x<0){this.waves.splice(i,1);continue;}
+      const gap=wave.x-this.x;
+      if(wave.passed || gap>f.contact)continue;
+      // Let the player jump until the back of the crest reaches her feet.
+      if(this.y>22){
+        wave.passed=true;
+        this.burst(this.x,16,'gold',5);
+        this.emit('point',0);
+      }else if(gap < -f.tail){
+        this.waves.splice(i,1);
+        if(this.x<=f.start+2 || this.recoil)continue;
+        this.hitAt=this.time;
+        this.recoil=f.recovery;
+        this.buffer=0;
+        this.burst(this.x,18,'dust',10);
         this.emit('miss');
       }
     }
@@ -256,8 +295,9 @@ class Journey {
     }
 
     this.reward = Math.max(0,this.reward-dt);
-    if (this.arena || this.reward) direction=0;
-    const speed=251;
+    if (this.reward || this.recoil) direction=0;
+    const f=Journey.forest;
+    const speed=this.onTrail?f.walk:251;
     // A player who lets go at the first prompt can finish the jump with
     // one thumb. Manual input always takes over from the gentle drift.
     if(direction||this.grounded||this.aim!==this.jumpTarget)this.aim=null;
@@ -266,7 +306,17 @@ class Journey {
     this.vx += Math.sign(target-this.vx)*Math.min(Math.abs(target-this.vx),accel);
     if (direction && !this.crossing) this.face=direction;
     const oldX=this.x;
-    this.x=Math.max(48,Math.min(this.limit,this.x+this.vx*dt));
+    if(this.recoil){
+      // A gentle slide, never further than one setback from the best spot.
+      // Repeated hits while standing still can't erase all the progress.
+      const min=Math.min(this.x,this.state.trail-f.push);
+      this.vx=-2*f.push*this.recoil/(f.recovery*f.recovery);
+      this.x=Math.max(f.start,min,this.x+this.vx*dt);
+      this.recoil=Math.max(0,this.recoil-dt);
+      if(!this.recoil)this.vx=0;
+    }else{
+      this.x=Math.max(this.stage===1?f.start:48,Math.min(this.limit,this.x+this.vx*dt));
+    }
     const dist=Math.abs(this.x-oldX);
     if (dist < .01) { this.still+=dt;this.vx=0; } else {
       this.still=0; this.moving+=dist;
@@ -281,7 +331,7 @@ class Journey {
       // from the second one gets the horizontal impulse across the gap.
       const goal=ledge ? ledge.h+19 : 0;
       const rise=Math.min(262-this.y,Math.max(151,goal-this.y));
-      const gravity=this.crossing?Journey.glideGravity:Journey.gravity;
+      const gravity=this.crossing||this.onTrail?Journey.glideGravity:Journey.gravity;
       this.vy=Math.sqrt(2*gravity*rise);
       if(this.crossing){
         const flight=(this.vy+Math.sqrt(2*gravity*(this.y+rise-ledge.h)))/gravity;
@@ -293,7 +343,7 @@ class Journey {
     }
     this.buffer=Math.max(0,this.buffer-dt);
     const oldY=this.y;
-    this.vy-=(this.crossing?Journey.glideGravity:Journey.gravity)*dt;
+    this.vy-=(this.crossing||this.onTrail?Journey.glideGravity:Journey.gravity)*dt;
     this.y+=this.vy*dt;
     let floor=0;
     for (const p of this.platforms) {
@@ -315,13 +365,7 @@ class Journey {
       if (this.grounded && this.y===p.h && close<58 && (this.n!==2 || this.crossing)) this.collect();
     }
     if(this.grounded)this.crossing=false;
-    if(this.stage===1 && !this.done) {
-      if(!this.arena && this.x>=Journey.forest.stand-1) {
-        this.x=Journey.forest.stand;this.vx=0;this.face=1;this.arena=true;
-        this.save();
-      }
-      if(this.arena) this.updateBear(dt);
-    }
+    if(this.onTrail)this.updateBear(dt);
     if(this.stage===3 && this.x>=387 && this.grounded) {
       this.x=388;this.vx=0;this.face=1;
       this.atBoy=true;this.save();this.emit('meet');
@@ -332,13 +376,17 @@ class Journey {
     }
     if (this.grounded && this.still>=.14 && this.still<.14+dt &&
         (this.state.x!==Math.round(this.x)||this.state.y!==this.y)) this.save();
-    if (this.grounded && Math.abs(this.state.x-this.x)>105) this.save();
+    if ((this.grounded || this.onTrail) && Math.abs(this.state.x-this.x)>105) this.save();
   }
 }
-Journey.goals=[3,2,3,0];
+Journey.goals=[3,1,3,0];
 Journey.gravity=1260;
 Journey.glideGravity=860;
-Journey.forest={stand:282,bear:1070,exit:870,firstWait:1.45,interval:2,speed:148,retrySpeed:126,contact:22};
+Journey.forest={
+  start:125,finish:845,bear:1070,exit:888,walk:84,
+  firstWait:.9,interval:3.4,speed:148,warning:178,contact:26,tail:48,
+  push:76,recovery:.38
+};
 Journey.foundDuration=1.15;
 // Shared by the painted bushes and the corresponding touch targets.
 Journey.flowerCenters=[.35,.58,.81];

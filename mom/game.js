@@ -5,23 +5,29 @@
   const places=['阳光花园','森林木屋','星空山丘','星空山丘'];
   const prizes=['银色钥匙','金色钥匙','红玫瑰'];
   const prizeIcons=['silver','gold','rose'];
-  const targets=['carrot','wave','paw','heart'];
+  const targets=['carrot','flag','paw','heart'];
   const flowers=Array.from(document.querySelectorAll('.flower'));
   const flowerNames=['左边的黄花','中间的粉花','右边的蓝花'];
   let selection=-1, huntKey='';
   const slots=Array.from(document.querySelectorAll('.slot'));
   const prefix='littleWitchBirthday.v1.';
+  // The phone playtest is isolated from the birthday adventure, even if
+  // another tab on this origin already has a completed save.
+  const forestPreview=new URLSearchParams(location.search).get('preview')==='forest';
+  const previewStart=()=>JSON.stringify({chapter:1,count:0,x:Journey.forest.start,y:0});
   const limits=Journey.goals;
+  let lastDistance=-1;
   let trip,art,canStore=true,paused=false,rotated=false,vertical=false,ready=false;
   let prev=0,acc=0,slow=0,introSeconds=0,noteTimer,headKey='',handKey='',boxKey='',bagKey='',lastBag=-1;
   let input=new Map(), keyboard=new Set(), hoverText='';
   const show=(node,on)=>{if(node.hidden===on)node.hidden=!on;};
   function read(key) {
+    if(forestPreview)return key==='journey'?previewStart():null;
     try{return window.localStorage.getItem(prefix+key);}
     catch(_){canStore=false;return null;}
   }
   function write(key,value) {
-    if(!canStore)return;
+    if(forestPreview||!canStore)return;
     try{window.localStorage.setItem(prefix+key,value);}
     catch(_){canStore=false;note('暂时无法存档，请先别关闭游戏。',5400);}
   }
@@ -81,26 +87,27 @@
       trip.save();
       $('instructions').textContent=trip.state.ending?'生日快乐！可以随时回来看暗号。':trip.done && trip.stage!==3?'宝物到手，跟着路牌继续往右走。':[
         '先摘前两根胡萝卜。站上第二个平台，再点一次 ↑ 跳到第三个平台。',
-        '往右走到小魔女停下。看见「现在跳！」就点 ↑，跳过两道波纹。',
+        '按住 → 走到小熊旁的红旗。看到「现在跳！」就点 ↑。碰到波纹只会后退一小步。',
         '点一下露出尾巴的花丛。找到小猫 3 次，红玫瑰就会盛开。',
         '走到小男孩身边，把三件宝物交给他。'
       ][trip.stage];
       show($('keys'),!trip.catScene);show($('catKeys'),trip.catScene);
-      $('saved').textContent=canStore?'进度已保存在这个浏览器里。':'当前浏览器无法存档，请先别关闭游戏。';
+      if(forestPreview && trip.done)$('instructions').textContent='到达红旗啦！可以再走一次。';
+      $('saved').textContent=forestPreview?'本关试玩不会改变冒险存档。':canStore?'进度已保存在这个浏览器里。':'当前浏览器无法存档，请先别关闭游戏。';
     }
     show(menu,on);show($('confirmPanel'),false);show($('pausePanel'),true);
-    game.querySelector('#hud').inert=on;
+    game.querySelector('#hud').inert=on;$('retryForest').inert=on;
     $('actions').inert=on;$('speech').inert=on;$('hideSeek').inert=on;
     Music.suspend(on||vertical||document.hidden);
     if(!on) Music.start();
     if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
   }
   function restart() {
-    trip=new Journey(null,event);trip.save();
+    trip=new Journey(forestPreview?previewStart():null,event);trip.save();
     introSeconds=lastDraw=0;
     headKey=boxKey=handKey=bagKey=hoverText=huntKey=''; lastBag=selection=-1;
     $('code').textContent='';show($('copyTip'),false);$('copy').textContent='复制暗号';
-    Music.setStage(0);pause(false);
+    Music.setStage(trip.stage);pause(false);
   }
   function copyCode() {
     if(!trip.state.ending||trip.sequence>0)return;
@@ -144,7 +151,7 @@
       if(!document.hidden)resize();
     });
     const press=(id,key)=>{
-      if(!ready||paused||vertical||trip.atBoy||trip.catScene)return;
+      if(!ready||paused||vertical||trip.atBoy||trip.catScene||(forestPreview&&trip.done))return;
       Music.start();
       input.set(key,id);
       if(id==='jump')trip.jump();
@@ -242,6 +249,7 @@
     $('restart').onclick=()=>{show($('pausePanel'),false);show($('confirmPanel'),true);};
     $('cancel').onclick=()=>{show($('confirmPanel'),false);show($('pausePanel'),true);};
     $('reset').onclick=restart;
+    $('retryForest').onclick=restart;
     $('give').onclick=()=>{Music.start();trip.give();};
     $('copy').onclick=copyCode;
   }
@@ -250,15 +258,17 @@
     if(g.fade||g.reward||g.atBoy||g.catScene)return null;
     if(g.stage===3)return [618,F-170,'等你好久啦，过来吧！'];
     if(g.done){
+      if(forestPreview)return null;
       const x=g.stage===1 ? 598 : L+art.w*(g.stage===0 ? .235 : .33);
       return [x,art.h*(g.stage===0 ? .255 : .32),'拿到宝物啦！继续向右走 →'];
     }
     if(g.stage===1){
-      if(!g.arena)return [Journey.forest.bear,F-184,g.still>4?'按住 → 往前走':'往右走，来跳过两道波纹！'];
-      if(g.wave<0 && g.wait>.68 && (g.misses || g.n))
-        return [598,F-190,g.misses?'没关系，我们再来一次！':'跳得真好！再来一次'];
-      if(g.cue)return [g.x+100,F-194,'现在跳！'];
-      return [598,F-190,'等波纹靠近再跳哦'];
+      if(!g.grounded)return null;
+      if(g.cue)return [g.x+70,F-204,'现在跳！点 ↑'];
+      if(g.time-g.hitAt<1)return [g.x+36,F-205,'没关系，继续往右走！'];
+      if(g.still>.8 || g.elapsed<1.8)
+        return [Journey.forest.finish,F-215,'按住 → 走到红旗旁'];
+      return null;
     }
     if(g.x<323 && !g.n && g.grounded){
       // Give the first garden view a short quiet beat before the rabbit speaks.
@@ -300,12 +310,22 @@
     if(headKey!==key) {
       headKey=key;
       $('place').textContent=places[s];
-      Paint.chapter(places[s],g.n,limits[s]);
+      Paint.chapter(places[s],g.n,limits[s],s===1);
+      $('progress').classList.toggle('trail',s===1);
+      lastDistance=-1;
       show($('progress'),s<3);
       Paint.label($('goal'),targets[s]);
       Paint.label(document.querySelector('.stage-flower'),['daisy','daisy','star','star'][s]);
-      $('count').textContent=g.n+' / '+limits[s];
-      $('chapter').setAttribute('aria-label',places[s]+(s<3?'，已完成 '+g.n+' 项，共 '+limits[s]+' 项':''));
+      if(s!==1){
+        $('count').textContent=g.n+' / '+limits[s];
+        $('chapter').setAttribute('aria-label',places[s]+(s<3?'，已完成 '+g.n+' 项，共 '+limits[s]+' 项':''));
+      }
+    }
+    if(s===1 && lastDistance!==g.distancePercent){
+      lastDistance=g.distancePercent;
+      Paint.distance(lastDistance);
+      $('count').textContent='路程 '+lastDistance+'%';
+      $('chapter').setAttribute('aria-label',places[s]+'，已走完 '+lastDistance+'%');
     }
     const flights=g.sequence ? Math.min(3,Math.floor((3.6-g.sequence+.16)/1.2)) : 0;
     const visible=g.items-(g.reward>.13?1:0);
@@ -321,10 +341,11 @@
     }
     updateHunt(g);
     show($('bag'),!answer);
-    show($('actions'),!g.atBoy&&!g.catScene&&!(s===2&&g.reward>0));
+    show($('actions'),!g.atBoy&&!g.catScene&&!(s===2&&g.reward>0)&&!(forestPreview&&g.done));
+    show($('retryForest'),forestPreview&&g.done&&!g.reward);
     show($('chapter'),!g.atBoy);
     $('jump').classList.toggle('ready',g.cue||g.nearJump);
-    $('right').classList.toggle('ready',!g.atBoy&&!g.arena&&!g.reward&&g.still>3&&g.x+90<g.limit);
+    $('right').classList.toggle('ready',!g.atBoy&&!g.reward&&!g.cue&&g.still>2&&g.x<g.limit);
     const box=answer?'answer':g.canGive?'ask':'';
     if(box!==boxKey || (box && $('speech').hidden)){
       show($('speech'),!!box);show($('ask'),box==='ask');show($('answer'),answer);
@@ -377,13 +398,13 @@
     if(!trip.stage && introSeconds<3.2)introSeconds+=delta;
     acc+=Math.min(delta,.09);
     const values=Array.from(input.values());
-    const dir=Number(values.includes('right'))-Number(values.includes('left'));
+    const dir=forestPreview&&trip.done?0:Number(values.includes('right'))-Number(values.includes('left'));
     const step=1/120;
     while(acc>=step) {trip.step(step,dir);acc-=step;}
     Music.tick();
     // Keep physics and input responsive. A quiet scene only needs to be
     // redrawn for small motions like blinking, drifting clouds and the mill.
-    const resting=trip.grounded&&!dir&&!trip.vx&&!trip.arena&&!trip.fade&&!trip.found&&
+    const resting=trip.grounded&&!dir&&!trip.vx&&!trip.onTrail&&!trip.fade&&!trip.found&&
       !trip.confetti.length&&!trip.reward&&!trip.sequence&&trip.elapsed>.55;
     if(resting && stamp-lastDraw<64)return;
     lastDraw=stamp;
@@ -394,7 +415,13 @@
     Paint.welcome();
     art=new Paint.Renderer(view);
     trip=new Journey(read('journey'),event);
-    if(trip.stage===2)trip.save();
+    if(forestPreview){
+      document.title='森林木屋 · 单关试玩';
+      $('restart').textContent='重新试玩';
+      $('confirmPanel').querySelector('h2').textContent='再走一次森林小路？';
+      $('confirmPanel').querySelector('p').textContent='只会重新开始试玩，完整游戏的进度会保留。';
+    }
+    if(trip.stage===1||trip.stage===2)trip.save();
     document.querySelectorAll('[data-icon]').forEach(el=>Paint.label(el,el.dataset.icon));
     if(read('sound')==='off')setSound(false);
     Music.setStage(trip.stage);

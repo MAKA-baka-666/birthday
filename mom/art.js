@@ -98,6 +98,15 @@ const Paint = (() => {
         pix(10,13,3,2,'#ffcaa3');
         break;
       }
+      case 'flag':
+        pix(4,2,3,21);pix(5,3,1,19,'#ffcd76');
+        stamp(['.###.','#hyy#','#yyo#','.###.'],{h:'#fff9cb',y:'#ffda56',o:'#e57d32'},3,0);
+        stamp(['.#######........','#ppppppp###...##','#prrrrrrppp###r#',
+          '#prrrrrrrrrrrrs#','#prhhrrhhrrrrs#.','#prhhhhhhrrrs#..',
+          '#prhhhhhhrrs#...','#rrrhhhhrrrs#...','#rrrrhhrrrrrs#..',
+          '#rrrrrrrrrrrss#.','#sssssrrrrrrrss#','######ssssrrrss#',
+          '......#########.'],{p:'#ff9370',r:'#ed4348',s:'#bb293e',h:'#fff3c6'},6,3);
+        break;
       case 'wave':
         stamp(['...........##.......','.....##...#hh#......','....#hy#..#hy#...##.','...#hry#.#hyy#..#hy#','...#hryy#hhry#.#hyy#','..#hyoyyhhrryy#hyry#','.#hyrrooyrrrryyyrry#','.#hyroorrrrooyyyryy#','#hhhhhhhhhyyyyyyyyy#','#yyyyyyyyyyyyyyyooo#','.##################.'],{h:'#fffbca',y:'#ffc12a',r:'#ef6b28',o:'#ff9c31'},2,6);break;
       case 'cake':
@@ -158,18 +167,29 @@ const Paint = (() => {
     ['.####.','##..##','....##','...##.','..##..','.##...','##....','##....','######'],
     ['.####.','##..##','....##','...##.','..###.','....##','....##','##..##','.####.']
   ];
-  function chapter(name,n,total) {
+  function chapter(name,n,total,trail) {
     const title=document.getElementById('placePixels'),count=document.getElementById('countPixels');
     title.width=62;title.height=14;
     const p=pens(title.getContext('2d'));
     Array.from(name).forEach((char,i)=>{
       for(const [x,y,w,h] of glyph[char])p.rect(ink,i*16+x,y,w,h);
     });
+    if(trail){count.width=48;count.height=12;return;}
     count.width=20;count.height=10;
     const c=count.getContext('2d');
     map(c,digits[n],{'#':ink},0,0);
     map(c,digits[total],{'#':ink},14,0);
     for(let j=0;j<10;j++)pens(c).rect(ink,11-Math.floor(j/3),j,1);
+  }
+
+  function distance(percent){
+    const c=document.getElementById('countPixels').getContext('2d');
+    const {rect:r}=pens(c),x=round(38*percent/100);
+    c.clearRect(0,0,48,12);
+    r(ink,3,3,42,7);r('#d2a078',4,4,40,5);
+    r('#f59b34',4,4,x+2,5);r('#ffdd64',4,4,x+2,3);
+    map(c,['.##..##.','#pp##pp#','#hprrrr#','#rrrrrr#','.#rrrr#.','..#rr#..','...##...'],
+      {'#':ink,p:'#ff9081',r:'#ff5361',h:'#fff9cd'},x+1,2);
   }
 
   function welcome() {
@@ -213,7 +233,7 @@ const Paint = (() => {
     camera(g) {
       if(g.stage===2)return round(clamp(g.x-this.w*.38,125-.145*this.w,Math.max(0,1550-this.w)));
       if(g.stage===3)return round(Math.min(499-this.w/2,g.x-130));
-      if(g.stage===1)return (125+Journey.forest.bear-this.w/this.scaleX)/2;
+      if(g.stage===1)return (Journey.forest.start+Journey.forest.bear-this.w/this.scaleX)/2;
       return round(clamp(g.x-this.w*.385,143-this.w*.215,Math.max(0,1550-this.w)));
     }
     screenX(world){return (world-this.left)*this.scaleX;}
@@ -294,7 +314,14 @@ const Paint = (() => {
       if(s===1){
         Landscape.daisies(p,this.x(183),F,s,2);
         Landscape.daisies(p,this.x(12),F,s,2);
-        if(g.done)Landscape.sign(p,this.x(Journey.forest.exit-76),F,s);
+        if(g.onTrail){
+          const goal=this.x(Journey.forest.finish);
+          p.oval('#773d4180',goal,F,8,1);
+          p.rect(ink,goal-1,F-28,4,28);
+          p.rect('#ffcd76',goal,F-27,2,26);
+          this.stamp('flag',goal+9,F-35,32);
+          if(!this.lite)this.sparkle(goal-5,F-45+round(2*sin(t*3)),1);
+        }
       }else {
         Landscape.daisies(p,this.x(213),F,s);
         Landscape.daisies(p,this.x(1265),F,s,2);
@@ -433,7 +460,7 @@ const Paint = (() => {
       const {F,p}=this;
       const s=g.stage,x=this.x(g.x),y=this.y(g.y);
       const npcX=[321,Journey.forest.bear,310,618][s],a=this.x(npcX);
-      const cue=g.arena&&g.wait>0&&g.wait<.65;
+      const cue=g.onTrail&&g.wait>0&&g.wait<.65;
       const hop=cue&&!this.lowMotion?round(6*sin(g.wait*PI/.65)):0;
       const blink=(t+1.8)%4.35<.13;
       if(s!==2){
@@ -445,18 +472,21 @@ const Paint = (() => {
       if((s===0 && g.x<300 && !g.n) || (s===3 && g.state.ending && !g.sequence)) {
         this.heart(s===0?a-16:this.x(499),F-(s===0?36:43)+round(sin(t*2)));
       }
-      if(s===1 && g.wave>=0) {
-        const wx=this.x(g.x+g.wave);
+      if(s===1 && g.done)this.heart(a,F-51+round(sin(t*3)));
+      const near=g.nearWave;
+      for(const wave of g.waves){
+        const wx=this.x(wave.x);
         this.stamp('wave',wx+7,F-6,24);
-        if(!this.lite && g.wave>0) {
+        if(!this.lite) {
           const drift=round(3*sin(t*5));
           p.rect('#fff5a0',wx+18+drift,F-3,5);
           p.rect('#fffbe1',wx+22-drift,F-6,3);
         }
-        if(g.cue)this.sparkle(wx,F-15,1);
+        if(wave===near)this.sparkle(wx,F-15,1);
       }
-      const pose=!g.grounded?(g.vy>0?5:6):Math.abs(g.vx)>15?1+Math.floor(g.moving/24)%4:0;
-      this.actor(Pixels.get('witch',pose,t%4.4>4.26 && pose===0),x,y,g.face<0);
+      const pose=g.recoil?6:!g.grounded?(g.vy>0?5:6):Math.abs(g.vx)>15?1+Math.floor(g.moving/24)%4:0;
+      const bump=g.recoil&&!this.lowMotion?round(4*sin(PI*g.recoil/Journey.forest.recovery)):0;
+      this.actor(Pixels.get('witch',pose,t%4.4>4.26 && pose===0),x,y-bump,g.face<0);
       if(g.state.ending && !g.sequence) {
         const cx=this.x(499);
         // The last gift stays in the boy's hands while he shares his message.
@@ -499,7 +529,7 @@ const Paint = (() => {
         const start=clamp(a/.34,0,1);
         const rise=this.lowMotion ? 1 : start*start*(3-2*start);
         const center=this.W*(g.hidingSpot===1 ? .375 : .5);
-        const origin=flower?this.x(125)*(1-rise)+center*rise:this.x(g.rewardX)+(g.stage===0?40:30);
+        const origin=flower?this.x(125)*(1-rise)+center*rise:this.x(g.rewardX)+(g.stage===0?40:-40);
         const height=flower?(F-79)*(1-rise)+this.H*.425*rise-6*sin(PI*rise):Math.max(53,this.y(g.rewardY)-Math.min(1,a*3)*22);
         const x=round(origin*(1-u)+(this.W/2+(g.stage-1)*16)*u);
         const y=round(height*(1-u)+(this.H-13)*u-13*sin(b*PI));
@@ -526,7 +556,7 @@ const Paint = (() => {
       // Only positions change with the viewport. Wave travel time stays fixed.
       // Leave room for the full 46-pixel bear even on short, notched screens.
       const inset=Math.min(208,this.w*.142);
-      this.scaleX=g.stage===1?(this.w-2*inset)/(Journey.forest.bear-125):1;
+      this.scaleX=g.stage===1?(this.w-2*inset)/(Journey.forest.bear-Journey.forest.start):1;
       this.left=this.camera(g);
       const s=Math.min(g.stage,2),t=this.lowMotion?0:g.time;
       this.sky(s,t);
@@ -539,5 +569,5 @@ const Paint = (() => {
       this.effects(g);
     }
   }
-  return {Renderer,label,chapter,welcome};
+  return {Renderer,label,chapter,distance,welcome};
 })();
